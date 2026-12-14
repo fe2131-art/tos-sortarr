@@ -1,0 +1,86 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Sortarr 0.9.0 is a read-only analytics and organisation
+    # tool for media libraries: missing media, mismatches and
+    # optimisation opportunities from Plex, Jellyfin, Emby,
+    # Sonarr or Radarr, with playback history from Tautulli,
+    # Jellystat, Streamystats, Tracearr or Plex. Packaged
+    # unmodified from the official jaredharper1/sortarr Docker
+    # Hub image, version-pinned v0.9.0 for amd64 and arm64
+    # (verified from the Docker Hub API), not latest. Licence:
+    # MIT (upstream LICENSE bundled verbatim as
+    # upstream-LICENSE.txt). This package is not affiliated with
+    # or endorsed by the Sortarr project (Jared Harper); the
+    # name is used only to identify the unmodified software.
+    # Single container. No external database: configuration,
+    # provider caches and secrets all live under /data in the
+    # app data folder. An external media server IS required:
+    # without Plex, Jellyfin, Emby, Sonarr or Radarr
+    # configured, Sortarr has nothing to analyse (see the
+    # .lang). Sortarr never modifies, moves, renames or
+    # deletes media and never changes Sonarr/Radarr settings.
+    image: jaredharper1/sortarr:v0.9.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # Web UI only: <NAS>:19216 (8787 inside the container,
+    # the only published port).
+    ports:
+      - "19216:8787"
+    # App data folder: Sortarr.env (configuration, incl. the
+    # Basic Auth credentials created on the setup page),
+    # secrets/ (session secret and provider API keys stored
+    # as files, mode 600) and Sortarr.*_cache.json (provider
+    # caches, disposable). All writable paths derive from
+    # SORTARR_CONFIG_PATH (verified from upstream app.py),
+    # so everything the app writes stays in this folder.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # Configuration by environment only; no credential is set
+    # here. SORTARR_CONFIG_PATH points the config, caches and
+    # secrets at the app data folder. The three security flags
+    # follow the upstream compose example: secrets are stored
+    # as files (never plaintext in the env file), plaintext
+    # secrets are not allowed, and unsafe ephemeral session
+    # recovery is off, so a restart without a persisted
+    # session secret refuses to start instead of silently
+    # minting an ephemeral one. First start opens the setup
+    # page where the user creates the Basic Auth login (there
+    # are no default credentials) and enters the media
+    # servers' URLs and API keys.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - SORTARR_CONFIG_PATH=/data/Sortarr.env
+      - ENV_FILE_PATH=/data/Sortarr.env
+      - CACHE_SECONDS=300
+      - SORTARR_STORE_SECRETS_AS_FILES=true
+      - SORTARR_ALLOW_PLAINTEXT_SECRETS=false
+      - SORTARR_ALLOW_UNSAFE_EPHEMERAL_RECOVERY=false
+    # Non-root: the image declares no USER (root by default)
+    # but its entrypoint runs the app as whatever uid the
+    # container is started with when PUID/PGID are unset
+    # (verified from upstream docker-entrypoint.sh), and all
+    # writable paths are under /data, so uid/gid 1000:1000
+    # works with no root step and no root exemption is needed.
+    user: "1000:1000"
+    # The upstream /health endpoint exists but is behind the
+    # app's Basic Auth once the user completes setup (401
+    # without credentials), so an HTTP probe of /health would
+    # go unhealthy after setup. The healthcheck therefore
+    # probes the listening socket on 8787 with the image's
+    # own Python: it proves the Waitress server is up and
+    # accepting connections, in both the pre-setup state
+    # (302 to /setup) and the post-setup state (401 without
+    # credentials, 200 with them).
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8787), timeout=5).close()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+x-app-meta:
+  web:
+    port: 19216
+    protocol: http
